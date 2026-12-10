@@ -354,6 +354,37 @@ $('export').addEventListener('click', () => {
   );
 });
 
+$('importTrigger').addEventListener('click', () => $('importFile').click());
+$('importFile').addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  try {
+    const imported = JSON.parse(await file.text());
+    const valid = imported &&
+      Array.isArray(imported.students) &&
+      imported.attendance && typeof imported.attendance === 'object' && !Array.isArray(imported.attendance) &&
+      Array.isArray(imported.marks) &&
+      imported.students.every((student) => student && typeof student.id === 'string' &&
+        typeof student.name === 'string' && typeof student.roll === 'string' &&
+        typeof student.className === 'string') &&
+      imported.marks.every((mark) => mark && typeof mark.id === 'string' &&
+        typeof mark.studentId === 'string' && typeof mark.subject === 'string' &&
+        Number.isFinite(mark.obtained) && Number.isFinite(mark.total) &&
+        mark.total > 0 && mark.obtained >= 0 && mark.obtained <= mark.total);
+    if (!valid) throw new Error('The file is not a valid ClassTrack backup.');
+    if (!confirm('Replace the current ClassTrack records with this backup? Export your current data first if you need to keep it.')) return;
+    const previous = db;
+    db = { students: imported.students, attendance: imported.attendance, marks: imported.marks };
+    try { saveDatabase(); } catch (error) { db = previous; throw error; }
+    render();
+    alert('ClassTrack backup imported successfully.');
+  } catch (error) {
+    alert(error.message || 'Could not import this backup.');
+  } finally {
+    event.target.value = '';
+  }
+});
+
 $('csv').addEventListener('click', () => {
   const escapeCsv = (value) => {
     return '"' + String(value).replaceAll('"', '""') + '"';
