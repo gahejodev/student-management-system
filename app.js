@@ -31,8 +31,19 @@ let db = loadDatabase();
 
 const $ = (id) => document.getElementById(id);
 
-function saveDatabase() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+function commitDatabase(mutator) {
+  const next = structuredClone(db);
+
+  try {
+    mutator(next);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    db = next;
+    return true;
+  } catch (error) {
+    console.error('ClassTrack could not save this change.', error);
+    alert('ClassTrack could not save this change in this browser. Check available storage and export a backup before continuing.');
+    return false;
+  }
 }
 
 function localDateValue(date = new Date()) {
@@ -109,15 +120,16 @@ function renderStudents() {
     deleteButton.addEventListener('click', () => {
       if (!confirm('Delete this student and all their records?')) return;
 
-      db.students = db.students.filter((item) => item.id !== student.id);
-      db.marks = db.marks.filter((mark) => mark.studentId !== student.id);
+      const saved = commitDatabase((next) => {
+        next.students = next.students.filter((item) => item.id !== student.id);
+        next.marks = next.marks.filter((mark) => mark.studentId !== student.id);
 
-      for (const attendanceRecord of Object.values(db.attendance)) {
-        delete attendanceRecord[student.id];
-      }
+        for (const attendanceRecord of Object.values(next.attendance)) {
+          delete attendanceRecord[student.id];
+        }
+      });
 
-      saveDatabase();
-      render();
+      if (saved) render();
     });
 
     actionCell.append(deleteButton);
@@ -212,9 +224,10 @@ function renderMarks() {
     deleteButton.className = 'danger';
     deleteButton.textContent = 'Delete';
     deleteButton.addEventListener('click', () => {
-      db.marks = db.marks.filter((item) => item.id !== mark.id);
-      saveDatabase();
-      renderMarks();
+      const saved = commitDatabase((next) => {
+        next.marks = next.marks.filter((item) => item.id !== mark.id);
+      });
+      if (saved) render();
     });
 
     actionCell.append(deleteButton);
@@ -244,14 +257,16 @@ $('add').addEventListener('submit', (event) => {
     return;
   }
 
-  db.students.push({
-    id: crypto.randomUUID(),
-    name,
-    roll,
-    className
+  const saved = commitDatabase((next) => {
+    next.students.push({
+      id: crypto.randomUUID(),
+      name,
+      roll,
+      className
+    });
   });
 
-  saveDatabase();
+  if (!saved) return;
   event.target.reset();
   render();
 });
@@ -268,21 +283,23 @@ $('saveAttendance').addEventListener('click', () => {
     return;
   }
 
-  const record = db.attendance[date] || {};
+  const statuses = [...$('attendanceRows').children].map((row) => ({
+    studentId: row.dataset.id,
+    status: row.querySelector('select').value
+  }));
 
-  for (const row of $('attendanceRows').children) {
-    const studentId = row.dataset.id;
-    const status = row.querySelector('select').value;
+  const saved = commitDatabase((next) => {
+    const record = { ...(next.attendance[date] || {}) };
 
-    if (status) {
-      record[studentId] = status;
-    } else {
-      delete record[studentId];
+    for (const { studentId, status } of statuses) {
+      if (status) record[studentId] = status;
+      else delete record[studentId];
     }
-  }
 
-  db.attendance[date] = record;
-  saveDatabase();
+    next.attendance[date] = record;
+  });
+
+  if (!saved) return;
   render();
   alert('Attendance saved.');
 });
@@ -309,27 +326,29 @@ $('markForm').addEventListener('submit', (event) => {
     return;
   }
 
-  const existingMark = db.marks.find((mark) => {
-    return (
-      mark.studentId === studentId &&
-      mark.subject.toLowerCase() === subject.toLowerCase()
-    );
+  const saved = commitDatabase((next) => {
+    const existingMark = next.marks.find((mark) => {
+      return (
+        mark.studentId === studentId &&
+        mark.subject.toLowerCase() === subject.toLowerCase()
+      );
+    });
+
+    if (existingMark) {
+      existingMark.obtained = obtained;
+      existingMark.total = total;
+    } else {
+      next.marks.push({
+        id: crypto.randomUUID(),
+        studentId,
+        subject,
+        obtained,
+        total
+      });
+    }
   });
 
-  if (existingMark) {
-    existingMark.obtained = obtained;
-    existingMark.total = total;
-  } else {
-    db.marks.push({
-      id: crypto.randomUUID(),
-      studentId,
-      subject,
-      obtained,
-      total
-    });
-  }
-
-  saveDatabase();
+  if (!saved) return;
   event.target.reset();
   render();
 });
@@ -373,9 +392,12 @@ $('importFile').addEventListener('change', async (event) => {
         mark.total > 0 && mark.obtained >= 0 && mark.obtained <= mark.total);
     if (!valid) throw new Error('The file is not a valid ClassTrack backup.');
     if (!confirm('Replace the current ClassTrack records with this backup? Export your current data first if you need to keep it.')) return;
-    const previous = db;
-    db = { students: imported.students, attendance: imported.attendance, marks: imported.marks };
-    try { saveDatabase(); } catch (error) { db = previous; throw error; }
+    const saved = commitDatabase((next) => {
+      next.students = imported.students;
+      next.attendance = imported.attendance;
+      next.marks = imported.marks;
+    });
+    if (!saved) return;
     render();
     alert('ClassTrack backup imported successfully.');
   } catch (error) {
