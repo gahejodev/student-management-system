@@ -16,7 +16,7 @@ Open `index.html` in a recent browser. Records are saved in that browser using l
 
 ## Please note
 
-This is a portfolio demo, not a secure school database. Student information is stored locally without encryption, and it is not synced between devices. Clearing browser data can remove the records. JSON backup export is available, but importing a backup is not implemented. Please use sample data rather than real student details.
+This is a portfolio demo, not a secure school database. Student information is stored locally without encryption, and it is not synced between devices. Clearing browser data can remove the records. JSON backup export and validated backup import are available. Data updates are written transactionally: if browser storage fails, the previous saved dataset is retained. Please use sample data rather than real student details.
 
 ## License
 
